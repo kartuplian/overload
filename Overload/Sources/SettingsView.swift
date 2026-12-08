@@ -1,6 +1,22 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
+/// The backup file is only written when you actually share it.
+struct BackupFile: Transferable {
+    let data: AppData
+
+    static var transferRepresentation: some TransferRepresentation {
+        FileRepresentation(exportedContentType: .json) { backup in
+            let stamp = Date.now.formatted(.iso8601.year().month().day())
+            let url = FileManager.default.temporaryDirectory
+                .appendingPathComponent("Overload-Backup-\(stamp).json")
+            let raw = try JSONEncoder.app.encode(backup.data)
+            try raw.write(to: url, options: .atomic)
+            return SentTransferredFile(url)
+        }
+    }
+}
+
 struct SettingsView: View {
     @EnvironmentObject var store: Store
     @State private var importing = false
@@ -46,7 +62,7 @@ struct SettingsView: View {
                 }
 
                 Section {
-                    ShareLink(item: store.backupFileURL()) {
+                    ShareLink(item: BackupFile(data: store.data), preview: SharePreview("Overload backup")) {
                         Label("Export backup", systemImage: "square.and.arrow.up")
                     }
                     Button {

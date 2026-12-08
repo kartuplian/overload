@@ -7,6 +7,7 @@ struct OverloadApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @StateObject private var store = Store()
     @StateObject private var timer = RestTimer()
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
         WindowGroup {
@@ -15,6 +16,9 @@ struct OverloadApp: App {
                 .environmentObject(timer)
                 .tint(Theme.ink)
                 .preferredColorScheme(store.data.settings.appearance.colorScheme)
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active { store.saveNow() }
         }
     }
 }
@@ -51,16 +55,36 @@ struct RootView: View {
     @EnvironmentObject var store: Store
     @EnvironmentObject var timer: RestTimer
     @State private var tab: AppTab = .home
+    /// While a workout is open the tabs sit behind it; taking them out of the view tree
+    /// stops them redrawing on every keystroke in the workout.
+    @State private var tabsHidden = false
 
     var body: some View {
-        ZStack {
-            HomeView().tabVisible(tab == .home)
-            ProgressTab().tabVisible(tab == .progress)
-            RoutinesView().tabVisible(tab == .routines)
-            SettingsView().tabVisible(tab == .settings)
+        Group {
+            if tabsHidden {
+                Theme.bg.ignoresSafeArea()
+            } else {
+                ZStack {
+                    HomeView().tabVisible(tab == .home)
+                    ProgressTab().tabVisible(tab == .progress)
+                    RoutinesView().tabVisible(tab == .routines)
+                    SettingsView().tabVisible(tab == .settings)
+                }
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    TabBar(selection: $tab)
+                }
+            }
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            TabBar(selection: $tab)
+        .onAppear { tabsHidden = store.data.active != nil }
+        .onChange(of: store.data.active != nil) { _, isActive in
+            if isActive {
+                Task {
+                    try? await Task.sleep(nanoseconds: 700_000_000) // let the workout screen finish sliding in
+                    if store.data.active != nil { tabsHidden = true }
+                }
+            } else {
+                tabsHidden = false
+            }
         }
         .fullScreenCover(isPresented: Binding(
             get: { store.data.active != nil || store.summary != nil },

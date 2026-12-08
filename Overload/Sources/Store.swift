@@ -34,10 +34,11 @@ struct StreakInfo {
 
 @MainActor
 final class Store: ObservableObject {
-    /// Everything the app knows. Saved to the app's Documents folder on every change.
-    @Published var data: AppData { didSet { save() } }
+    /// Everything the app knows. Saved to the app's Documents folder shortly after every change.
+    @Published var data: AppData { didSet { scheduleSave() } }
     /// The workout just finished, shown on the summary screen.
     @Published var summary: Workout?
+    private var saveTask: Task<Void, Never>?
 
     let calendar: Calendar = {
         var c = Calendar(identifier: .iso8601) // weeks start on Monday
@@ -65,8 +66,23 @@ final class Store: ObservableObject {
         data = AppData(routines: Seed.routines)
     }
 
-    func save() {
-        guard let raw = try? JSONEncoder.app.encode(data) else { return }
+    /// Typing a weight changes data on every keystroke, so writes are batched:
+    /// the file is written 0.4 s after the last change (and right away when the app goes to the background).
+    private func scheduleSave() {
+        saveTask?.cancel()
+        saveTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 400_000_000)
+            guard !Task.isCancelled else { return }
+            self?.saveNow()
+        }
+    }
+
+    func saveNow() {
+        saveTask?.cancel()
+        saveTask = nil
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        guard let raw = try? encoder.encode(data) else { return }
         try? raw.write(to: Store.fileURL, options: .atomic)
     }
 
@@ -97,10 +113,12 @@ final class Store: ObservableObject {
         }
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         data.active = Workout(routineID: routine.id, routineName: routine.name, exercises: exercises)
+        saveNow()
     }
 
     func discardActive() {
         data.active = nil
+        saveNow()
     }
 
     /// Finishes the active workout and applies progressive overload:
@@ -127,11 +145,13 @@ final class Store: ObservableObject {
         d.active = nil
         if w.doneSets > 0 { d.workouts.insert(w, at: 0) }
         data = d
+        saveNow()
         summary = w.doneSets > 0 ? w : nil
     }
 
     func deleteWorkout(_ id: UUID) {
         data.workouts.removeAll { $0.id == id }
+        saveNow()
     }
 
     func templateIndex(_ id: UUID) -> (Int, Int)? {
@@ -288,17 +308,11 @@ final class Store: ObservableObject {
 
     // MARK: - Backup
 
-    func backupFileURL() -> URL {
-        let stamp = Date.now.formatted(.iso8601.year().month().day())
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("Overload-Backup-\(stamp).json")
-        if let raw = try? JSONEncoder.app.encode(data) { try? raw.write(to: url, options: .atomic) }
-        return url
-    }
-
     func importBackup(from url: URL) throws {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         let raw = try Data(contentsOf: url)
         data = try JSONDecoder.app.decode(AppData.self, from: raw)
+        saveNow()
     }
 }
