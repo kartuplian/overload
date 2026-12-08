@@ -18,11 +18,16 @@ Every push to `main` builds the app on a Mac in GitHub's cloud (see the **Action
 
 ### One-time setup
 
-1. **AltServer on the PC:** install **iTunes** and **iCloud** from Apple's website, not the Microsoft Store versions. Then install **AltServer** from altstore.io. It runs in the system tray.
-2. **AltStore on the iPhone:** connect the iPhone to the PC with a cable. Click the AltServer tray icon → **Install AltStore** → pick your iPhone and sign in with your Apple ID. On the phone:
-   - Settings → General → VPN & Device Management → trust your Apple ID.
-   - Settings → Privacy & Security → turn on **Developer Mode** and restart.
-3. **Install Overload:** open the link above in Safari on the iPhone and download the file. Then in AltStore go to **My Apps** → **+** and pick `Overload.ipa`.
+These steps follow AltStore's official guide (faq.altstore.io → AltStore Classic → How to Install (Windows)).
+
+1. **On the PC:** install **iTunes** from the Microsoft Store. You no longer need iCloud. Then download **AltServer for Windows** from altstore.io, unzip `AltInstaller.zip` and run `Setup.exe`.
+2. Start **AltServer** with *Run as administrator*, and allow private network access if Windows asks. It appears as an icon in the taskbar tray.
+3. Plug in your iPhone, unlock it and tap **Trust**. In iTunes, sign in with your Apple ID and turn on **Wi-Fi sync** for the iPhone. Wi-Fi sync is what lets the weekly refresh run without a cable.
+4. Click the AltServer tray icon → **Install AltStore** → pick your iPhone, then enter your Apple ID in AltServer's own window. It's sent only to Apple.
+5. On the iPhone:
+   - Settings → General → VPN & Device Management → **Trust** your Apple ID.
+   - Settings → Privacy & Security → **Developer Mode** on, then restart.
+6. **Install Overload:** open the link above in Safari on the iPhone and download the file. Then in AltStore go to **My Apps** → **+** and pick `Overload.ipa`.
 
 ### The weekly refresh
 
