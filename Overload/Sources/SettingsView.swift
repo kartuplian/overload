@@ -8,21 +8,39 @@ struct SettingsView: View {
     @State private var message: String?
 
     var body: some View {
+        let goal = store.data.settings.weeklyGoal
+        let rest = 7 - goal
         NavigationStack {
             Form {
+                Section("Profile") {
+                    TextField("Your name", text: $store.data.settings.name)
+                        .textInputAutocapitalization(.words)
+                }
+
                 Section {
-                    Stepper("Weekly goal: \(store.data.settings.weeklyGoal) workouts",
+                    Stepper("Training days per week: \(goal)",
                             value: $store.data.settings.weeklyGoal, in: 1...7)
                 } header: {
                     Text("Streak")
                 } footer: {
-                    Text("Your streak grows by one each week you hit this goal.")
+                    Text(rest == 0
+                         ? "Every day without a workout ends your streak."
+                         : "You get \(rest) rest \(rest == 1 ? "day" : "days") per week that won't break your streak.")
                 }
 
                 Section("Units") {
                     Picker("Weight unit", selection: $store.data.settings.unit) {
                         Text("kg").tag("kg")
                         Text("lb").tag("lb")
+                    }
+                    .pickerStyle(.segmented)
+                }
+
+                Section("Appearance") {
+                    Picker("Appearance", selection: $store.data.settings.appearance) {
+                        ForEach(Appearance.allCases) { a in
+                            Text(a.title).tag(a)
+                        }
                     }
                     .pickerStyle(.segmented)
                 }
@@ -44,10 +62,17 @@ struct SettingsView: View {
 
                 Section {
                     LabeledContent("Workouts logged", value: "\(store.data.workouts.count)")
-                    LabeledContent("Version", value: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0")
+                    LabeledContent("Version",
+                                   value: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0")
                 }
             }
             .navigationTitle("Settings")
+            .toolbar {
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button("Done") { hideKeyboard() }.bold()
+                }
+            }
             .fileImporter(isPresented: $importing, allowedContentTypes: [.json]) { result in
                 if case .success(let url) = result { pendingImport = url }
             }

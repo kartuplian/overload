@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import UserNotifications
 
 @main
@@ -12,8 +13,8 @@ struct OverloadApp: App {
             RootView()
                 .environmentObject(store)
                 .environmentObject(timer)
-                .preferredColorScheme(.dark)
-                .tint(Theme.accent)
+                .tint(Theme.ink)
+                .preferredColorScheme(store.data.settings.appearance.colorScheme)
         }
     }
 }
@@ -33,45 +34,33 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     }
 }
 
-enum Theme {
-    static let accent = Color(red: 1.0, green: 0.42, blue: 0.21)
-    static let hot = Color(red: 1.0, green: 0.23, blue: 0.37)
-    static let gradient = LinearGradient(colors: [Color(red: 1.0, green: 0.6, blue: 0.2), hot],
-                                         startPoint: .topLeading, endPoint: .bottomTrailing)
-    static let card = Color(white: 0.11)
-    static let field = Color(white: 0.17)
-}
+enum AppTab: CaseIterable {
+    case home, progress, routines, settings
 
-extension View {
-    func card(padding: CGFloat = 16) -> some View {
-        self.padding(padding)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Theme.card, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+    var icon: String {
+        switch self {
+        case .home: return "house"
+        case .progress: return "chart.bar"
+        case .routines: return "square.grid.2x2"
+        case .settings: return "gearshape"
+        }
     }
-}
-
-func fmt(_ value: Double) -> String {
-    value.formatted(.number.precision(.fractionLength(0...2)))
-}
-
-func hideKeyboard() {
-    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-}
-
-func durationString(_ t: TimeInterval) -> String {
-    let m = Int(t) / 60
-    return m >= 60 ? "\(m / 60)h \(m % 60)m" : "\(m) min"
 }
 
 struct RootView: View {
     @EnvironmentObject var store: Store
+    @EnvironmentObject var timer: RestTimer
+    @State private var tab: AppTab = .home
 
     var body: some View {
-        TabView {
-            HomeView().tabItem { Label("Train", systemImage: "flame.fill") }
-            HistoryView().tabItem { Label("Progress", systemImage: "chart.xyaxis.line") }
-            RoutinesView().tabItem { Label("Routines", systemImage: "list.bullet.rectangle.portrait") }
-            SettingsView().tabItem { Label("Settings", systemImage: "gearshape.fill") }
+        ZStack {
+            HomeView().tabVisible(tab == .home)
+            ProgressTab().tabVisible(tab == .progress)
+            RoutinesView().tabVisible(tab == .routines)
+            SettingsView().tabVisible(tab == .settings)
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            TabBar(selection: $tab)
         }
         .fullScreenCover(isPresented: Binding(
             get: { store.data.active != nil || store.summary != nil },
@@ -83,8 +72,47 @@ struct RootView: View {
                     SummaryView(workout: w)
                 }
             }
-            .preferredColorScheme(.dark)
+            .environmentObject(store)
+            .environmentObject(timer)
+            .tint(Theme.ink)
+            .preferredColorScheme(store.data.settings.appearance.colorScheme)
         }
         .onAppear { RestTimer.requestPermission() }
+    }
+}
+
+/// Minimal icon-only tab bar with a dot under the active tab.
+struct TabBar: View {
+    @Binding var selection: AppTab
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(AppTab.allCases, id: \.self) { tab in
+                let selected = selection == tab
+                Button {
+                    if !selected { UISelectionFeedbackGenerator().selectionChanged() }
+                    selection = tab
+                } label: {
+                    VStack(spacing: 5) {
+                        Image(systemName: selected ? "\(tab.icon).fill" : tab.icon)
+                            .font(.system(size: 19, weight: .semibold))
+                            .frame(height: 24)
+                        Circle()
+                            .frame(width: 4, height: 4)
+                            .opacity(selected ? 1 : 0)
+                    }
+                    .foregroundStyle(selected ? Theme.ink : Theme.faint)
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 10)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.bottom, 2)
+        .background(.bar)
+        .overlay(alignment: .top) {
+            Rectangle().fill(Theme.ink.opacity(0.07)).frame(height: 0.5)
+        }
     }
 }

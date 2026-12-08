@@ -1,5 +1,8 @@
 import SwiftUI
+import UIKit
 
+/// Black top panel with a big clock (workout time, or the rest countdown),
+/// and a white sheet with your exercises underneath.
 struct WorkoutView: View {
     @EnvironmentObject var store: Store
     @EnvironmentObject var timer: RestTimer
@@ -13,55 +16,73 @@ struct WorkoutView: View {
         )
     }
 
+    private let sheetShape = UnevenRoundedRectangle(topLeadingRadius: 28, topTrailingRadius: 28, style: .continuous)
+
     var body: some View {
+        let w = workout.wrappedValue
         let unit = store.data.settings.unit
         NavigationStack {
-            ScrollView {
-                VStack(spacing: 14) {
-                    ForEach(workout.exercises) { $ex in
-                        ExerciseCard(exercise: $ex, unit: unit) {
-                            timer.start(seconds: ex.restSeconds)
+            VStack(spacing: 0) {
+                TimerPanel(workout: w)
+                ZStack(alignment: .top) {
+                    sheetShape
+                        .fill(Theme.sheet)
+                        .ignoresSafeArea(edges: .bottom)
+                    ScrollView {
+                        VStack(spacing: 14) {
+                            ForEach(workout.exercises) { $ex in
+                                ExerciseCard(exercise: $ex, unit: unit) {
+                                    let allDone = store.data.active?.exercises.allSatisfy { $0.sets.allSatisfy(\.done) } ?? false
+                                    if allDone { timer.stop() } else { timer.start(seconds: ex.restSeconds) }
+                                }
+                            }
+                            PrimaryButton(title: "Finish workout", icon: "checkmark") { confirmFinish = true }
+                                .padding(.top, 6)
                         }
+                        .padding(16)
+                        .padding(.top, 6)
+                        .padding(.bottom, 30)
                     }
-                    Button {
-                        confirmFinish = true
-                    } label: {
-                        Text("Finish workout")
-                            .font(.headline)
-                            .foregroundStyle(.white)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 16)
-                            .background(Theme.gradient, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                    }
-                    .padding(.top, 8)
-                }
-                .padding()
-                .padding(.bottom, 90)
-            }
-            .scrollDismissesKeyboard(.interactively)
-            .safeAreaInset(edge: .bottom) {
-                if timer.isRunning {
-                    RestBar()
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .scrollIndicators(.hidden)
+                    .scrollDismissesKeyboard(.interactively)
+                    .clipShape(sheetShape)
                 }
             }
-            .animation(.spring(duration: 0.35), value: timer.isRunning)
+            .background(Color.black.ignoresSafeArea())
             .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(Color.black, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
+            .toolbarColorScheme(.dark, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button("Cancel") { confirmDiscard = true }
-                        .foregroundStyle(.secondary)
+                    Button { confirmDiscard = true } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundStyle(.white)
+                            .frame(width: 32, height: 32)
+                            .background(Color.white.opacity(0.14), in: Circle())
+                    }
                 }
                 ToolbarItem(placement: .principal) {
-                    VStack(spacing: 0) {
-                        Text(workout.wrappedValue.routineName).font(.headline)
-                        Text(workout.wrappedValue.start, style: .timer)
-                            .font(.caption.monospacedDigit())
-                            .foregroundStyle(.secondary)
+                    HStack(alignment: .firstTextBaseline, spacing: 3) {
+                        Text("\(w.doneSets)")
+                            .font(.system(size: 17, weight: .bold))
+                            .monospacedDigit()
+                            .foregroundStyle(.white)
+                        Text("/ \(w.totalSets) sets")
+                            .font(.system(size: 14, weight: .medium))
+                            .foregroundStyle(.white.opacity(0.45))
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Finish") { confirmFinish = true }.bold()
+                    Button { confirmFinish = true } label: {
+                        Text("Finish")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(.black)
+                            .padding(.horizontal, 14)
+                            .frame(height: 32)
+                            .background(Color.white, in: Capsule())
+                    }
                 }
                 ToolbarItemGroup(placement: .keyboard) {
                     Spacer()
@@ -76,7 +97,7 @@ struct WorkoutView: View {
                 }
                 Button("Keep going", role: .cancel) {}
             } message: {
-                Text("Sets you didn't check off won't be saved.")
+                Text("Sets you didn't tick off won't be saved.")
             }
             .confirmationDialog("Discard this workout?", isPresented: $confirmDiscard, titleVisibility: .visible) {
                 Button("Discard workout", role: .destructive) {
@@ -91,189 +112,259 @@ struct WorkoutView: View {
     }
 }
 
+struct TimerPanel: View {
+    @EnvironmentObject var timer: RestTimer
+    let workout: Workout
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if timer.isRunning {
+                RestCountdown()
+                    .transition(.opacity)
+            } else {
+                VStack(spacing: 6) {
+                    Text(workout.start, style: .timer)
+                        .font(.system(size: 60, weight: .bold))
+                        .monospacedDigit()
+                    Text(workout.routineName.uppercased())
+                        .font(.system(size: 12, weight: .semibold))
+                        .tracking(1.4)
+                        .foregroundStyle(.white.opacity(0.45))
+                }
+                .padding(.top, 8)
+                .padding(.bottom, 26)
+                .transition(.opacity)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .foregroundStyle(.white)
+        .animation(.spring(duration: 0.4), value: timer.isRunning)
+    }
+}
+
+struct RestCountdown: View {
+    @EnvironmentObject var timer: RestTimer
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 0.25)) { context in
+            let remaining = max(0, (timer.endDate ?? context.date).timeIntervalSince(context.date))
+            let progress = timer.total > 0 ? remaining / timer.total : 0
+            VStack(spacing: 14) {
+                Text(clock(remaining))
+                    .font(.system(size: 84, weight: .bold))
+                    .monospacedDigit()
+                GeometryReader { geo in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(Color.white.opacity(0.15))
+                        Capsule().fill(Color.white).frame(width: geo.size.width * progress)
+                    }
+                }
+                .frame(width: 150, height: 4)
+                HStack(spacing: 40) {
+                    Button { timer.add(-15) } label: {
+                        Image(systemName: "gobackward.15").font(.system(size: 22, weight: .medium))
+                    }
+                    Button { timer.stop() } label: {
+                        Text("Skip")
+                            .font(.system(size: 16, weight: .semibold))
+                            .padding(.horizontal, 24)
+                            .frame(height: 40)
+                            .background(Color.white.opacity(0.14), in: Capsule())
+                    }
+                    Button { timer.add(15) } label: {
+                        Image(systemName: "goforward.15").font(.system(size: 22, weight: .medium))
+                    }
+                }
+                .buttonStyle(.plain)
+                .padding(.top, 2)
+            }
+            .padding(.bottom, 22)
+        }
+    }
+}
+
 struct ExerciseCard: View {
     @Binding var exercise: LoggedExercise
     let unit: String
     let onSetDone: () -> Void
 
-    private var readyToLevel: Bool {
+    private var earned: Bool {
         !exercise.sets.isEmpty && exercise.sets.allSatisfy { $0.done && $0.reps >= exercise.maxReps }
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(exercise.name).font(.title3.bold())
-                    Text("\(exercise.sets.count) × \(exercise.minReps)–\(exercise.maxReps) reps · rest \(exercise.restSeconds)s")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
-                Spacer()
-                if readyToLevel {
-                    Label("Level up", systemImage: "arrow.up.circle.fill")
-                        .font(.caption.bold())
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .foregroundStyle(.white)
-                        .background(Theme.gradient, in: Capsule())
-                        .transition(.scale.combined(with: .opacity))
-                }
-            }
-
-            HStack(spacing: 10) {
-                Text("SET").frame(width: 28)
-                Text(unit.uppercased()).frame(maxWidth: .infinity)
-                Text("REPS").frame(width: 124)
-                Color.clear.frame(width: 34, height: 1)
-            }
-            .font(.caption2.weight(.bold))
-            .foregroundStyle(.secondary)
-
-            ForEach($exercise.sets) { $set in
-                let number = (exercise.sets.firstIndex(where: { $0.id == set.id }) ?? 0) + 1
-                SetRow(number: number, set: $set,
-                       last: number - 1 < exercise.lastReps.count ? exercise.lastReps[number - 1] : nil,
-                       maxReps: exercise.maxReps, onDone: onSetDone)
-            }
-
-            HStack {
-                Button {
-                    let template = exercise.sets.last ?? LoggedSet(weight: 0, reps: exercise.minReps)
-                    exercise.sets.append(LoggedSet(weight: template.weight, reps: template.reps))
-                } label: {
-                    Label("Set", systemImage: "plus")
-                        .font(.subheadline.bold())
-                }
-                .buttonStyle(.bordered)
-                if exercise.sets.count > 1 {
-                    Button {
-                        exercise.sets.removeLast()
-                    } label: {
-                        Image(systemName: "minus").font(.subheadline.bold())
+            HStack(alignment: .top, spacing: 10) {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 7) {
+                        Circle().fill(Theme.red).frame(width: 6, height: 6)
+                        Text(exercise.name)
+                            .font(.system(size: 18, weight: .bold))
                     }
-                    .buttonStyle(.bordered)
+                    Text("\(exercise.sets.count) × \(exercise.minReps)–\(exercise.maxReps) reps · rest \(clock(Double(exercise.restSeconds)))")
+                        .font(.system(size: 13))
+                        .foregroundStyle(Theme.muted)
                 }
                 Spacer()
-                Text("\(exercise.maxReps) reps on every set → +\(fmt(exercise.increment)) \(unit)")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.trailing)
+                Menu {
+                    Button { addSet() } label: { Label("Add set", systemImage: "plus") }
+                    if exercise.sets.count > 1 {
+                        Button(role: .destructive) { exercise.sets.removeLast() } label: {
+                            Label("Remove last set", systemImage: "minus")
+                        }
+                    }
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundStyle(Theme.muted)
+                        .frame(width: 34, height: 28)
+                        .contentShape(Rectangle())
+                }
             }
+
+            if !exercise.lastReps.isEmpty {
+                Text("Last time  \(fmt(exercise.lastWeight)) \(unit) × \(exercise.lastReps.map(String.init).joined(separator: " · "))")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(Theme.muted)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(Theme.field.opacity(0.7), in: Capsule())
+            }
+
+            VStack(spacing: 8) {
+                ForEach(exercise.sets) { set in
+                    SetRow(number: index(of: set.id) + 1, set: binding(for: set.id),
+                           unit: unit, maxReps: exercise.maxReps, onDone: onSetDone)
+                }
+            }
+
+            HStack(spacing: 6) {
+                Image(systemName: earned ? "arrow.up.circle.fill" : "arrow.up.circle")
+                Text(earned
+                     ? "+\(fmt(exercise.increment)) \(unit) next time"
+                     : "\(exercise.maxReps) reps on every set → +\(fmt(exercise.increment)) \(unit) next time")
+            }
+            .font(.system(size: 12, weight: .semibold))
+            .foregroundStyle(earned ? Theme.green : Theme.faint)
+            .padding(.top, 2)
         }
-        .card()
-        .animation(.spring(duration: 0.3), value: readyToLevel)
+        .padding(16)
+        .background(Theme.sheetCard, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .animation(.spring(duration: 0.3), value: earned)
+    }
+
+    private func index(of id: UUID) -> Int {
+        exercise.sets.firstIndex { $0.id == id } ?? 0
+    }
+
+    private func addSet() {
+        let last = exercise.sets.last ?? LoggedSet(weight: exercise.lastWeight, reps: exercise.minReps)
+        exercise.sets.append(LoggedSet(weight: last.weight, reps: last.reps))
+    }
+
+    /// Editing a set's weight also updates the later sets that still had the old weight.
+    private func binding(for id: UUID) -> Binding<LoggedSet> {
+        Binding(
+            get: { exercise.sets.first { $0.id == id } ?? LoggedSet(weight: 0, reps: 0) },
+            set: { new in
+                var sets = exercise.sets
+                guard let i = sets.firstIndex(where: { $0.id == id }) else { return }
+                let oldWeight = sets[i].weight
+                sets[i] = new
+                if new.weight != oldWeight {
+                    for j in sets.indices where j > i && !sets[j].done && sets[j].weight == oldWeight {
+                        sets[j].weight = new.weight
+                    }
+                }
+                exercise.sets = sets
+            }
+        )
     }
 }
 
 struct SetRow: View {
     let number: Int
     @Binding var set: LoggedSet
-    let last: Int?
+    let unit: String
     let maxReps: Int
     let onDone: () -> Void
 
     var body: some View {
         HStack(spacing: 10) {
             Text("\(number)")
-                .font(.headline.monospacedDigit())
-                .foregroundStyle(.secondary)
-                .frame(width: 28)
+                .font(.system(size: 15, weight: .semibold))
+                .monospacedDigit()
+                .foregroundStyle(Theme.faint)
+                .frame(width: 16)
 
-            TextField("0", value: $set.weight, format: .number)
-                .keyboardType(.decimalPad)
-                .multilineTextAlignment(.center)
-                .font(.title3.bold().monospacedDigit())
-                .padding(.vertical, 9)
-                .frame(maxWidth: .infinity)
-                .background(Theme.field, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            HStack(spacing: 4) {
+                WeightField(value: $set.weight)
+                    .font(.system(size: 19, weight: .bold).monospacedDigit())
+                    .multilineTextAlignment(.trailing)
+                Text(unit)
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(Theme.muted)
+            }
+            .padding(.horizontal, 12)
+            .frame(height: 46)
+            .frame(maxWidth: .infinity)
+            .background(Theme.field, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .opacity(set.done ? 0.55 : 1)
 
             HStack(spacing: 0) {
-                Button { if set.reps > 0 { set.reps -= 1 } } label: {
-                    Image(systemName: "minus").frame(width: 34, height: 42)
-                }
-                VStack(spacing: 0) {
+                stepButton("minus") { if set.reps > 0 { set.reps -= 1 } }
+                HStack(alignment: .firstTextBaseline, spacing: 3) {
                     Text("\(set.reps)")
-                        .font(.title3.bold().monospacedDigit())
-                        .foregroundStyle(set.reps >= maxReps ? Theme.accent : .primary)
+                        .font(.system(size: 19, weight: .bold))
+                        .monospacedDigit()
+                        .foregroundStyle(set.reps >= maxReps ? Theme.green : Theme.ink)
                         .contentTransition(.numericText())
-                    if let last {
-                        Text("last \(last)")
-                            .font(.system(size: 9, weight: .semibold))
-                            .foregroundStyle(.secondary)
-                    }
+                    Text("reps")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(Theme.muted)
                 }
-                .frame(width: 52)
-                Button { set.reps += 1 } label: {
-                    Image(systemName: "plus").frame(width: 34, height: 42)
-                }
+                .frame(minWidth: 56)
+                stepButton("plus") { set.reps += 1 }
             }
-            .font(.subheadline.bold())
-            .foregroundStyle(.primary)
+            .frame(height: 46)
             .background(Theme.field, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .frame(width: 124)
+            .opacity(set.done ? 0.55 : 1)
             .animation(.snappy, value: set.reps)
 
             Button {
                 hideKeyboard()
-                set.done.toggle()
+                withAnimation(.spring(duration: 0.25)) { set.done.toggle() }
                 if set.done {
                     UIImpactFeedbackGenerator(style: .medium).impactOccurred()
                     onDone()
                 }
             } label: {
-                Image(systemName: set.done ? "checkmark.circle.fill" : "circle")
-                    .font(.system(size: 30))
-                    .foregroundStyle(set.done ? AnyShapeStyle(Theme.gradient) : AnyShapeStyle(Color.secondary))
-                    .symbolEffect(.bounce, value: set.done)
+                ZStack {
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(set.done ? Theme.ink : Color.clear)
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .strokeBorder(set.done ? Theme.ink : Theme.faint, lineWidth: 1.5)
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 13, weight: .heavy))
+                        .foregroundStyle(Theme.bg)
+                        .opacity(set.done ? 1 : 0)
+                }
+                .frame(width: 30, height: 30)
+                .frame(width: 38, height: 46)
+                .contentShape(Rectangle())
             }
-            .frame(width: 34)
+            .buttonStyle(.plain)
+        }
+    }
+
+    private func stepButton(_ icon: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon)
+                .font(.system(size: 12, weight: .bold))
+                .foregroundStyle(Theme.muted)
+                .frame(width: 32, height: 46)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .opacity(set.done ? 0.75 : 1)
-    }
-}
-
-struct RestBar: View {
-    @EnvironmentObject var timer: RestTimer
-
-    var body: some View {
-        TimelineView(.periodic(from: .now, by: 0.2)) { context in
-            let remaining = max(0, (timer.endDate ?? context.date).timeIntervalSince(context.date))
-            let progress = timer.total > 0 ? remaining / timer.total : 0
-            HStack(spacing: 12) {
-                ZStack {
-                    Circle().stroke(Color.white.opacity(0.12), lineWidth: 5)
-                    Circle()
-                        .trim(from: 0, to: progress)
-                        .stroke(Theme.gradient, style: StrokeStyle(lineWidth: 5, lineCap: .round))
-                        .rotationEffect(.degrees(-90))
-                    Image(systemName: "timer").font(.caption.bold())
-                }
-                .frame(width: 44, height: 44)
-
-                VStack(alignment: .leading, spacing: 0) {
-                    Text("Rest").font(.caption).foregroundStyle(.secondary)
-                    Text(clock(remaining))
-                        .font(.title2.bold().monospacedDigit())
-                }
-                Spacer()
-                Button("−15") { timer.add(-15) }.buttonStyle(.bordered)
-                Button("+15") { timer.add(15) }.buttonStyle(.bordered)
-                Button { timer.stop() } label: {
-                    Image(systemName: "forward.end.fill")
-                }
-                .buttonStyle(.borderedProminent)
-            }
-            .padding(14)
-            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-            .padding(.horizontal)
-            .padding(.bottom, 6)
-        }
-    }
-
-    private func clock(_ t: TimeInterval) -> String {
-        let s = Int(t.rounded(.up))
-        return String(format: "%d:%02d", s / 60, s % 60)
     }
 }

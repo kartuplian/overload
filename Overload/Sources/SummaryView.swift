@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct SummaryView: View {
     @EnvironmentObject var store: Store
@@ -9,98 +10,117 @@ struct SummaryView: View {
         let unit = store.data.settings.unit
         let levelUps = workout.exercises.filter(\.leveledUp)
         let prs = workout.exercises.filter { store.isPR($0, in: workout) }
+        let streak = store.streak
         ScrollView {
-            VStack(spacing: 22) {
-                Image(systemName: "flame.fill")
-                    .font(.system(size: 84))
-                    .foregroundStyle(Theme.gradient)
-                    .scaleEffect(appeared ? 1 : 0.3)
-                    .opacity(appeared ? 1 : 0)
-                    .padding(.top, 40)
-
-                VStack(spacing: 6) {
-                    Text("Workout done!")
-                        .font(.system(size: 34, weight: .heavy, design: .rounded))
-                    Text("\(store.streakWeeks)-week streak · \(store.workoutsThisWeek)/\(store.data.settings.weeklyGoal) this week")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack {
+                        Text("WORKOUT COMPLETE")
+                            .font(.system(size: 12, weight: .semibold))
+                            .tracking(1.4)
+                            .foregroundStyle(.white.opacity(0.55))
+                        Spacer()
+                        HStack(spacing: 4) {
+                            Text("\(streak.current)").monospacedDigit()
+                            Image(systemName: "flame.fill")
+                        }
+                        .font(.system(size: 17, weight: .bold))
+                    }
+                    Text(workout.routineName)
+                        .font(.system(size: 34, weight: .bold))
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.7)
+                    HStack(spacing: 0) {
+                        heroStat(durationString(workout.duration), "Time")
+                        heroStat("\(workout.doneSets)", "Sets")
+                        heroStat(compact(workout.volume), "Volume (\(unit))")
+                    }
+                    .padding(.top, 10)
                 }
-
-                HStack(spacing: 12) {
-                    stat(durationString(workout.duration), "Time")
-                    stat("\(workout.doneSets)", "Sets")
-                    stat("\(fmt(workout.volume)) \(unit)", "Volume")
-                }
+                .foregroundStyle(.white)
+                .padding(22)
+                .background(HeroBackground())
+                .scaleEffect(appeared ? 1 : 0.94)
+                .opacity(appeared ? 1 : 0)
 
                 if !levelUps.isEmpty {
-                    VStack(alignment: .leading, spacing: 12) {
-                        Label("Leveled up", systemImage: "arrow.up.circle.fill")
-                            .font(.headline)
-                            .foregroundStyle(Theme.accent)
+                    section("Leveled up", icon: "arrow.up.circle.fill", tint: Theme.green) {
                         ForEach(levelUps) { ex in
-                            HStack {
-                                Text(ex.name)
-                                Spacer()
-                                Text("\(fmt(ex.workingWeight)) →")
-                                    .foregroundStyle(.secondary)
-                                Text("\(fmt(ex.workingWeight + ex.increment)) \(unit)").bold()
-                            }
-                            .font(.subheadline)
+                            row(ex.name, "\(fmt(ex.workingWeight)) → \(fmt(ex.workingWeight + ex.increment)) \(unit)")
                         }
-                        Text("Next time these start heavier. Earned it.")
+                        Text("These start heavier next time.")
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Theme.muted)
                     }
-                    .card()
                 }
 
                 if !prs.isEmpty {
-                    VStack(alignment: .leading, spacing: 12) {
-                        Label("New personal records", systemImage: "trophy.fill")
-                            .font(.headline)
-                            .foregroundStyle(.yellow)
+                    section("Personal records", icon: "trophy.fill", tint: Theme.ink) {
                         ForEach(prs) { ex in
-                            HStack {
-                                Text(ex.name)
-                                Spacer()
-                                Text("est. 1RM \(fmt(ex.bestE1RM.rounded())) \(unit)").bold()
-                            }
-                            .font(.subheadline)
+                            row(ex.name, "est. 1RM \(fmt(ex.bestE1RM.rounded())) \(unit)")
                         }
                     }
-                    .card()
                 }
 
-                Button {
-                    store.summary = nil
-                } label: {
-                    Text("Done")
-                        .font(.headline)
-                        .foregroundStyle(.white)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 16)
-                        .background(Theme.gradient, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                }
-                .padding(.top, 8)
+                Text(streakLine(streak))
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.muted)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 6)
+
+                PrimaryButton(title: "Done") { store.summary = nil }
+                    .padding(.top, 4)
             }
-            .padding()
+            .padding(20)
+            .padding(.top, 24)
         }
+        .background(Theme.bg)
         .onAppear {
             UINotificationFeedbackGenerator().notificationOccurred(.success)
-            withAnimation(.spring(duration: 0.6, bounce: 0.5)) { appeared = true }
+            withAnimation(.spring(duration: 0.55, bounce: 0.35)) { appeared = true }
         }
     }
 
-    private func stat(_ value: String, _ label: String) -> some View {
-        VStack(spacing: 4) {
+    private func heroStat(_ value: String, _ label: String) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
             Text(value)
-                .font(.headline.monospacedDigit())
+                .font(.system(size: 20, weight: .bold))
+                .monospacedDigit()
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
-            Text(label).font(.caption).foregroundStyle(.secondary)
+            Text(label)
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(.white.opacity(0.55))
         }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 14)
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func section<Content: View>(_ title: String, icon: String, tint: Color,
+                                         @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Label(title, systemImage: icon)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(tint)
+            content()
+        }
+        .card(18)
+    }
+
+    private func row(_ name: String, _ value: String) -> some View {
+        HStack {
+            Text(name).font(.system(size: 15))
+            Spacer()
+            Text(value)
+                .font(.system(size: 15, weight: .semibold))
+                .monospacedDigit()
+        }
+    }
+
+    private func streakLine(_ s: StreakInfo) -> String {
+        let goal = store.data.settings.weeklyGoal
+        if s.daysThisWeek >= goal { return "Day \(s.current) of your streak. That's your \(goal) training days done this week." }
+        let left = goal - s.daysThisWeek
+        return "Day \(s.current) of your streak · \(left) more training \(left == 1 ? "day" : "days") this week."
     }
 }
